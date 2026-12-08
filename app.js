@@ -7227,6 +7227,29 @@ glCanvas.addEventListener(
   { passive: false }
 );
 // ───────────── webxr ─────────────
+// The camera and both controllers sit in one rig. Turning the rig turns the visitor in the
+// scene without turning their head, so they can look around seated. Gaze, the controller rays
+// and the info panel all work in world space, so they turn with it. Outside the headset the rig
+// stays straight and changes nothing.
+const rig = new THREE.Group();
+scene3d.add(rig);
+rig.add(camera);
+// The thumbstick turns in steps: smooth turning makes many people queasy in a headset.
+const SNAP_TURN = PI / 6,
+  // A drag turns the scene by this much more than the hand moved, so a half turn doesn't
+  // take several pinches. The scene still moves the way the hand does.
+  DRAG_GAIN = 1.5;
+let xrDrag = null;
+const stickReady = {};
+const turnRig = a => {
+  rig.rotation.y = (rig.rotation.y + a) % (2 * PI);
+};
+// The direction a controller points, as a turn about the vertical, in the rig's own frame
+// (not the world's, which moves as the rig turns).
+const rayYaw = c => {
+  const d = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion);
+  return Math.atan2(-d.x, -d.z);
+};
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i);
   c.add(
@@ -7235,9 +7258,10 @@ for (let i = 0; i < 2; i++) {
       new THREE.LineBasicMaterial({ color: 0xffffff })
     )
   );
-  // A trigger pulled at empty space does nothing, click anywhere or not. In a headset nothing
-  // would show which link it was about to take, the visitor would be moved without a walk,
-  // and the controller's ray already makes a hotspot easy to aim at.
+  // A trigger pulled (or fingers pinched) on a hotspot takes it. At empty space it takes no
+  // link, click anywhere or not: in a headset nothing would show which link it was about to
+  // take, and the ray already makes a hotspot easy to aim at. Held and moved sideways there,
+  // it drags the scene round instead, which is how to turn with bare hands.
   c.addEventListener('selectstart', () => {
     const m = new THREE.Matrix4().extractRotation(c.matrixWorld),
       o = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld),
@@ -7246,10 +7270,41 @@ for (let i = 0; i < 2; i++) {
     if (x) {
       if (x.userData.vp) hideVrPanel();
       else activate(x.userData.h);
-    }
+    } else xrDrag = { c, from: rayYaw(c), rig: rig.rotation.y };
   });
-  scene3d.add(c);
+  c.addEventListener('selectend', () => {
+    if (xrDrag && xrDrag.c === c) xrDrag = null;
+  });
+  rig.add(c);
 }
+// Called every frame in the headset.
+function xrTurning() {
+  if (xrDrag) {
+    let moved = rayYaw(xrDrag.c) - xrDrag.from;
+    if (moved > PI) moved -= 2 * PI;
+    else if (moved < -PI) moved += 2 * PI;
+    rig.rotation.y = xrDrag.rig - moved * DRAG_GAIN;
+  }
+  const s = renderer.xr.getSession();
+  if (!s) return;
+  for (const src of s.inputSources) {
+    const g = src.gamepad;
+    if (!g || !g.axes.length) continue;
+    // Controllers with the standard mapping keep the thumbstick on axes 2 and 3.
+    const x = (g.axes.length >= 4 ? g.axes[2] : g.axes[0]) || 0,
+      k = src.handedness || 'none';
+    if (Math.abs(x) < 0.3) stickReady[k] = true;
+    else if (Math.abs(x) > 0.7 && stickReady[k] !== false) {
+      // One step per push: the stick has to come back to the middle before the next.
+      stickReady[k] = false;
+      turnRig(x > 0 ? -SNAP_TURN : SNAP_TURN);
+    }
+  }
+}
+renderer.xr.addEventListener('sessionend', () => {
+  xrDrag = null;
+  rig.rotation.y = 0;
+});
 if (navigator.xr)
   navigator.xr
     .isSessionSupported('immersive-vr')
@@ -7299,8 +7354,10 @@ $('vr').onclick = async () => {
   try {
     mode = 'view';
     ui();
+    // hand-tracking: a headset offers bare hands (pinch to take a hotspot, pinch and drag to
+    // turn) only to a session that asks for them. One without hands ignores it.
     const s = await navigator.xr.requestSession('immersive-vr', {
-      optionalFeatures: ['local', 'local-floor'],
+      optionalFeatures: ['local', 'local-floor', 'hand-tracking'],
     });
     await renderer.xr.setSession(s);
   } catch (e) {
@@ -7336,6 +7393,7 @@ renderer.setAnimationLoop(time => {
   }
   let gz = null;
   if (xr) {
+    xrTurning();
     const o = new THREE.Vector3(),
       d = new THREE.Vector3();
     camera.getWorldPosition(o);

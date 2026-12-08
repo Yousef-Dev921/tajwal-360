@@ -62,6 +62,9 @@ buildings, and heritage condition surveys in particular.
 - A start screen with title, description and cover.
 - Optional click anywhere: a click on empty space walks toward the nearest link.
 - Auto-rotate, gyroscope, full screen and WebXR VR mode.
+- Turning in VR without turning your head, so a tour works seated: push a thumbstick left or
+  right to turn 30°, or pinch (or pull the trigger) at empty space and move the hand sideways
+  to drag the scene round.
 - Save the current view as a 2400 px JPEG.
 
 ### Export and sharing
@@ -100,7 +103,8 @@ the tour.
 
 - **Testing.** Tested in Chromium-based desktop browsers, and on iPhone Safari only in the
   iOS Simulator. Safari and Firefox on desktop, real phones and tablets, the gyroscope and
-  VR headsets have not been tested.
+  VR headsets have not been tested. VR turning was tested in Meta's WebXR emulator (IWER,
+  Quest 3 profile) with controllers and hands, not on a headset.
 - **Storage.** A project lives in one browser profile. Clearing site data, private browsing
   or Safari's seven-day eviction of unvisited sites loses it, so keep `.json` backups. The
   editor warns when storage is refused or nearly full.
